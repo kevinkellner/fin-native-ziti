@@ -524,6 +524,37 @@ pub fn base_of(ext: &plx_plex::plex::session::OpaqueExtensions, origin: &Origin)
     }
 }
 
+/// The key the server's OpenZiti service name is saved under, beside [`BASE_KEY`]. When a saved
+/// record carries it, requests go through the per-service forwarder (`plx_ziti`, docs/openziti.md)
+/// instead of straight to the server's own address; the record keeps that address for reference.
+pub const ZITI_KEY: &str = "jellyfinZitiService";
+
+/// The Ziti service a saved record names, if any.
+pub fn ziti_service_of(ext: &plx_plex::plex::session::OpaqueExtensions) -> Option<String> {
+    ext.0.get(ZITI_KEY).and_then(|v| v.as_str()).map(str::to_string).filter(|s| !s.is_empty())
+}
+
+/// The base URL to actually send requests to: the Ziti forwarder's loopback address when a service
+/// is configured — the saved record's [`ZITI_KEY`] when it names one, else the `ziti.json` service in
+/// the runtime dir (docs/openziti.md) — and the runtime is up; else `base` unchanged. A plaintext
+/// loopback origin still needs its credential grant on a stable build, exactly like any plaintext
+/// server (see the module doc); on the forwarder the bytes travel encrypted over the overlay
+/// regardless.
+pub fn routed_base(ext: Option<&plx_plex::plex::session::OpaqueExtensions>, base: &str) -> String {
+    let service = ext.and_then(ziti_service_of).or_else(|| plx_ziti::runtime::config().map(|c| c.service));
+    match service.and_then(|s| plx_ziti::runtime::route(&s)) {
+        Some(local) => local,
+        None => base.to_string(),
+    }
+}
+
+/// A client for the server at `base`, named as this install (`client_id`), routed through OpenZiti
+/// when a service is configured ([`routed_base`]); plain curl otherwise.
+pub fn routed_client(ext: Option<&plx_plex::plex::session::OpaqueExtensions>, base: &str, client_id: &str) -> JfClient {
+    let base = routed_base(ext, base);
+    JfClient::new(&base, identity(client_id), Box::new(CurlTransport))
+}
+
 /// How the next sign-in reaches its user: Quick Connect, or a username and password.
 #[derive(Clone, PartialEq, Eq)]
 pub enum SignInMethod {

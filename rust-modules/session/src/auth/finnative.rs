@@ -129,7 +129,7 @@ pub(super) fn login_worker(epoch: u64, client_id: &str, ask: &PlaintextAsk, outp
     };
     backend::set_server_hint(&backend::display_address(&base));
     log("auth: jellyfin server chosen");
-    let mut jf = backend::curl_client(&base, client_id);
+    let mut jf = backend::routed_client(None, &base, client_id);
     let info = match jf.probe() {
         Ok(info) => info,
         Err(e) => {
@@ -317,7 +317,7 @@ fn reprove(
 ) -> Option<SourceRef> {
     let source = session.sources.iter().find(|s| s.machine_id == machine_id)?.clone();
     let origin = source.origin()?;
-    let base = backend::base_of(&source.extensions, &origin);
+    let base = backend::routed_base(Some(&source.extensions), &backend::base_of(&source.extensions, &origin));
     let Some(info) = probe(&base) else {
         log("auth: jellyfin server did not answer its saved address");
         return None;
@@ -512,7 +512,7 @@ fn switch_with(
     if reprove(&at, &saved.server.machine_id, probe, grant).is_none() {
         return super::offline_switch_outcome(session, tile, None);
     }
-    let user = match who(&backend::saved_base(&saved.server), &saved.user.token) {
+    let user = match who(&backend::routed_base(Some(&saved.server.extensions), &backend::saved_base(&saved.server)), &saved.user.token) {
         Ok(user) if normalize(&user.user_id) == saved.uuid => user,
         Ok(_) | Err(SignInError::Rejected) => {
             log("auth: switch -> the server no longer accepts this sign-in");

@@ -26,6 +26,9 @@ plx_machine = { path = "../machine" }
 plx_os = { path = "../os" }
 # The libcurl transport (`plx_net::net::request`) the real `Transport` sends through.
 plx_net = { path = "../net" }
+# The OpenZiti layer (`plx_ziti`): when a saved server names a Ziti service, its requests go
+# through the per-service local forwarder instead of straight to the server's address.
+plx_ziti = { path = "../ziti" }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 serde_json = { version = "1", default-features = false, features = ["alloc", "std"] }
 # The sign-in screen's QR (the same pinned encoder plx_ui uses).

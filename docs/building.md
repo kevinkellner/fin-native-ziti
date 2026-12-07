@@ -36,6 +36,9 @@ make                              # builds pkg/plxnative — a developer build
 make ipk                          # pkg/com.beb.plxnative.debug_<version>_arm.ipk
 ```
 
+The host side of the build also runs under Nix — `nix develop` gives the pinned toolchain and every
+host dependency, and `nix flake check` runs `make check` offline; see [nix-build.md](nix-build.md).
+
 ## Disk, and the build cache
 
 Build trees are per-checkout and large. `make disk` reports what this machine is holding, and
