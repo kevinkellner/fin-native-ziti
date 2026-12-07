@@ -10,9 +10,17 @@ publish = false
 [lib]
 name = "plx_ziti"
 # An rlib the layers above link, like every other layer crate. It owns no build script and links
-# nothing: libziti is dlopen'd through `plx_base::dynlib!`, so the final link line stays the
-# application crate's and the Makefile's.
+# nothing itself: with `link-static` the app crate's final link pulls in the bundled `libziti.a`
+# (Makefile, ci/build-ziti.sh), so this crate only declares the `extern "C"` surface.
 crate-type = ["rlib"]
+
+[features]
+default = []
+# The OpenZiti SDK is linked statically into the app binary (no dlopen, no runtime libziti.so):
+# `extern "C"` declarations against the `libziti.a` the Makefile links. Enabled by the app crate's
+# `ziti-static` feature, which the Makefile passes on every build. Host builds and unit tests leave
+# it off and get stub symbols, so they link without the archive.
+link-static = []
 
 [dependencies]
 # `dynlib!` (the runtime binding), `task` (the sanctioned worker starts for the forwarder's pumps)

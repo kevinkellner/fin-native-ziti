@@ -34,6 +34,13 @@ serde_json = { version = "1", default-features = false, features = ["alloc", "st
 # The sign-in screen's QR (the same pinned encoder plx_ui uses).
 qrcodegen = "=1.8.0"
 
+[features]
+default = []
+# Link the OpenZiti SDK statically into the app (plx_ziti/link-static) so a saved server's
+# `jellyfinZitiService` routes through the Ziti overlay (docs/openziti.md). The app crate's
+# `ziti-static` feature forwards it and the Makefile passes it on every build.
+ziti-static = ["plx_ziti/link-static"]
+
 [lints]
 workspace = true
 

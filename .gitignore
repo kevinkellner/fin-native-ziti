@@ -154,6 +154,9 @@ vendor/ffmpeg-prefix
 vendor/sentry-native-src
 vendor/sentry-native-build
 vendor/sentry-native-prefix
+vendor/ziti-src
+vendor/ziti-build
+vendor/ziti-prefix
 vendor/libass-build
 vendor/libass-build-host
 vendor/libass-prefix

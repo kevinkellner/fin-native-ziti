@@ -44,6 +44,6 @@ come from `rustPlatform.importCargoLock` over `rust-modules/Cargo.lock`, so both
   cross-build links against the TV's own sysroot, which only the webosbrew buildroot provides.
 - The **television** targets (`make deploy`, `make run`, `tests/run.py`): they need a configured
   TV (`.tv-host` / `~/.config/plxnative/tv-host`), which stays outside the sandbox.
-- `libziti.so` for the OpenZiti integration ([openziti.md](openziti.md)) is a runtime-loaded
-  library deployed into the install's runtime dir, not a build input; build it with the webOS NDK
-  as that guide describes.
+- The OpenZiti SDK for the Ziti integration ([openziti.md](openziti.md)) is linked statically:
+  `make ziti` cross-builds `vendor/ziti-prefix/lib/libziti.a` with the webOS NDK and the ARM build
+  links it into the binary, so it is not a nix input either.

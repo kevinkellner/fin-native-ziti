@@ -175,7 +175,7 @@ $(if $(and $(filter 1,$(words $(PLATFORM))),$(filter $(PLATFORMS),$(PLATFORM))),
 # whose file makes the default `tizen-check`. PLATFORM is one value per invocation: `make sim all` implies `desktop` from
 # `sim` and so refuses `all`; run the two as separate invocations (or give `PLATFORM=webos` to take both, as before the axis).
 WEBOS_TV_GOALS := all pkg/plxnative pkg/plxnative-storage ipk install deploy test symbols symbols-libs sentry-symbols \
-                  libass sentry-native src/%.o
+                  libass sentry-native ziti src/%.o
 WEBOS_TV_ASKED := $(if $(MAKECMDGOALS),$(filter $(WEBOS_TV_GOALS),$(MAKECMDGOALS)),$(if $(filter tizen,$(PLATFORM)),,all))
 ifneq ($(PLATFORM),webos)
 ifneq ($(strip $(WEBOS_TV_ASKED)),)
@@ -640,7 +640,7 @@ PLAYBACK_HAS_FEED = $(filter both feed,$(PLAYBACK_BACKENDS))
 PLAYBACK_EMPTY :=
 PLAYBACK_SPACE := $(PLAYBACK_EMPTY) $(PLAYBACK_EMPTY)
 PLAYBACK_COMMA := ,
-RUST_BUILD_FEATURES = $(subst $(PLAYBACK_SPACE),$(PLAYBACK_COMMA),$(strip $(subst $(PLAYBACK_COMMA),$(PLAYBACK_SPACE),$(RUST_BACKEND_FEATURES)) $(if $(RELEASE),,devtools devtriggers threadcheck) $(if $(LAB),lab-diagnostics,)))
+RUST_BUILD_FEATURES = $(subst $(PLAYBACK_SPACE),$(PLAYBACK_COMMA),$(strip $(subst $(PLAYBACK_COMMA),$(PLAYBACK_SPACE),$(RUST_BACKEND_FEATURES)) ziti-static $(if $(RELEASE),,devtools devtriggers threadcheck) $(if $(LAB),lab-diagnostics,)))
 RUST_FEATFLAGS = --no-default-features $(if $(RUST_BUILD_FEATURES),--features $(RUST_BUILD_FEATURES),)
 RUST_TDIR = target$(if $(RELEASE),-release,)$(if $(LAB),-lab,)$(if $(SYMBOLS),-sym,)$(if $(filter both,$(PLAYBACK_BACKENDS)),,-$(PLAYBACK_BACKENDS))
 
@@ -1057,6 +1057,25 @@ $(SENTRY_NATIVE_STAMP): $(SENTRY_NATIVE_INPUTS)
 
 sentry-native: $(SENTRY_NATIVE_STAMP)
 
+# --- bundled OpenZiti SDK (libziti.a, linked statically) ------------------------------------
+# FinNative: the OpenZiti C SDK is linked INTO the binary, not dlopen'd — nothing else on the
+# television uses libziti, so a shared library would only add a DT_NEEDED the app ships itself.
+# The pinned ziti-sdk-c source (ci/dependencies.json, entry `ziti-sdk`) is cross-built for webOS
+# with the NDK into vendor/ziti-prefix (gitignored, derived, like ffmpeg-prefix), and the link
+# below pulls libziti.a in next to the Rust staticlib. plx_ziti's `link-static` cargo feature
+# (passed via RUST_BUILD_FEATURES) declares the extern "C" surface against it. The recipe is
+# ci/build-ziti.sh; docs/openziti.md is the setup guide for the network side.
+ZITI_PREFIX = vendor/ziti-prefix
+ZITI_LIB    = $(ZITI_PREFIX)/lib/libziti.a
+ZITI_STAMP  = $(ZITI_PREFIX)/.built
+ZITI_INPUTS = ci/build-ziti.sh ci/deps.py ci/dependencies.json ci/arm-cc.py ci/check-link-evidence.py
+
+$(ZITI_STAMP): $(ZITI_INPUTS)
+	WEBOS_SDK=$(WEBOS_SDK) ./ci/build-ziti.sh
+	@touch $@
+
+ziti: $(ZITI_STAMP)
+
 $(FFMPEG_INC)/libavformat/avformat.h: ci/build-ffmpeg.sh ci/deps.py ci/dependencies.json ci/arm-cc.py ci/check-link-evidence.py ci/stage-link-evidence.py
 	RELEASE=$(RELEASE) ./ci/build-ffmpeg.sh
 
@@ -1199,9 +1218,9 @@ GC_SECTIONS_LDFLAG = -Wl,--gc-sections
 # call to __aeabi_fadd). With libm.so first, those names are already defined when the archive is
 # scanned and the members are never extracted, so every call (Rust's and svg.c's) binds to glibc's
 # VFP libm. `ci/check-elf.sh` fails if a local definition of one of them comes back.
-pkg/plxnative: $(OBJS) $(RUST_LIB) $(FFMPEG_STAGED) $(LIBASS_STAGED) $(SENTRY_NATIVE_STAMP) Makefile ci/arm-cc.py ci/check-link-evidence.py
+pkg/plxnative: $(OBJS) $(RUST_LIB) $(FFMPEG_STAGED) $(LIBASS_STAGED) $(SENTRY_NATIVE_STAMP) $(ZITI_STAMP) Makefile ci/arm-cc.py ci/check-link-evidence.py
 	$(CC) $(CFLAGS) -Wl,--build-id=sha1 $(GC_SECTIONS_LDFLAG) $(SMP_INTERPOSER_LDFLAG) $(EXIT_INTERPOSER_LDFLAG) $(ACCESS_INTERPOSER_LDFLAG) \
-	  $(OBJS) -lm $(RUST_LIB) $(SENTRY_NATIVE_LIB) \
+	  $(OBJS) -lm $(RUST_LIB) $(SENTRY_NATIVE_LIB) $(ZITI_LIB) \
 	  $(SENTRY_UNWIND_LIB) $(LIBS_REAL) -ldl -lrt -lpthread -lm -o $@
 
 # --- NDK bootstrap -----------------------------------------------------------

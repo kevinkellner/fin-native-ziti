@@ -8,9 +8,12 @@ authenticator** such as authentik.
 
 ## How the integration works
 
-- The new `plx_ziti` crate (`rust-modules/ziti/`) binds `libziti.so` **at run time** through
-  `plx_base::dynlib!`, exactly like `plx_net` binds the TV's libcurl — nothing is linked at build
-  time, so a build without the SDK simply reports it unavailable and uses the server's own address.
+- The new `plx_ziti` crate (`rust-modules/ziti/`) uses the OpenZiti C SDK (`libziti`) **linked
+  statically into the app binary** (cargo feature `link-static`, enabled by the app's
+  `ziti-static` feature on every build): `make ziti` cross-builds `libziti.a` for webOS and the
+  Makefile links it into `pkg/plxnative` — no `dlopen`, no library to deploy, no DT_NEEDED. A host
+  build without the feature links stub symbols and reports the SDK unavailable, using the server's
+  own address.
 - `plx_ziti::runtime` reads `ziti.json` from the install's runtime dir (`/tmp/<app id>`, see
   `make -s print-rundir`), enrolls or reloads the identity, and starts one **local forwarder**
   (`plx_ziti::tunnel`): a 127.0.0.1 listener that dials the Ziti service through the SDK for every
@@ -41,26 +44,27 @@ ziti edge update service jellyfin --configs jellyfin-intercept,jellyfin-host
 (With a bind terminator on the server's LAN, skip the intercept config and point FinNative at the
 service name directly.)
 
-## 2. Build and deploy `libziti.so` for the TV
+## 2. Build `libziti.a` for the TV (statically linked)
 
-The app loads `libziti.so` from its runtime dir at run time; it is never committed. The upstream
-[ziti-sdk-c releases](https://github.com/openziti/ziti-sdk-c/releases) publish a
-`ziti-sdk-Linux-arm.zip` (ELF32 ARM, plus headers and `libziti.a`) — that build needs
-**OpenSSL 3 and glibc ≥ 2.34**, which webOS TVs do not ship, so for the television build the SDK
-with the webOS NDK against the TV's own OpenSSL/glibc (or provide a `libziti.so` built that way):
+The SDK is **not** deployed as a shared library: nothing else on the TV uses libziti, so the app
+links it statically, like its bundled FFmpeg/libass. `make ziti` runs `ci/build-ziti.sh`, which
+fetches the pinned ziti-sdk-c source (entry `ziti-sdk` in `ci/dependencies.json`, sha256-verified
+by `ci/deps.py`) and cross-builds it with the webOS NDK into `vendor/ziti-prefix/lib/libziti.a`;
+the `pkg/plxnative` link line then pulls that archive in next to the Rust staticlib. Nothing is
+added to DT_NEEDED.
 
 ```sh
-# from a webOS NDK environment, against ziti-sdk-c v1.23.0+
-cmake -B build -S ziti-sdk-c -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm \
-  -DCMAKE_C_COMPILER=arm-webos-linux-gnueabi-gcc -DBUILD_SHARED_LIBS=ON ...
-cmake --build build --target ziti-dynamic
-# deploy next to the app's runtime files:
-scp build/lib/libziti.so root@<tv>:/tmp/io.github.tiper.finnative/   # debug: io.github.tiper.finnative.debug
+make setup-env     # the webOS NDK, once
+make ziti          # vendor/ziti-prefix/lib/libziti.a (ziti-sdk-c 1.23.0)
+make               # pkg/plxnative now contains the SDK
 ```
 
-The SDK is Apache-2.0; keep its license text with the deployed file. The exact API this app binds
-is the high-level `Ziti_*` surface of `ziti/zitilib.h` (`Ziti_enroll_identity`,
-`Ziti_enroll_with_idp`, `Ziti_load_context_with_timeout`, `Ziti_socket`/`Ziti_connect`, ...), see
+The upstream [ziti-sdk-c releases](https://github.com/openziti/ziti-sdk-c/releases) also publish a
+prebuilt `ziti-sdk-Linux-arm.zip`, but that build needs **OpenSSL 3 and glibc ≥ 2.34**, which webOS
+does not ship — do not use it on the TV; the NDK build links against the TV's own sysroot instead.
+The SDK is Apache-2.0 (see THIRD-PARTY-NOTICES.md). The exact API this app binds is the
+high-level `Ziti_*` surface of `ziti/zitilib.h` (`Ziti_enroll_identity`, `Ziti_enroll_with_idp`,
+`Ziti_load_context_with_timeout`, `Ziti_socket`/`Ziti_connect`, ...), see
 `rust-modules/ziti/src/sdk.rs`.
 
 ## 3. Enroll the identity — JWT or external authenticator
@@ -135,5 +139,6 @@ overlay. From the TV (or the dev machine against the same service):
 curl -s http://127.0.0.1:18096/System/Info/Public | head -c 200   # through FinNative's forwarder
 ```
 
-If `libziti.so` is missing or `ziti.json` is absent, the app logs nothing about Ziti and uses the
-server's own address — the integration is strictly opt-in.
+If `ziti.json` is absent, the app logs nothing about Ziti and uses the server's own address — the
+integration is strictly opt-in. (The SDK itself is always linked in; what opts in is the routing
+configuration.)

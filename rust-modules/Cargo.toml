@@ -85,6 +85,10 @@ default = ["play-uri", "play-feed", "devtools", "devtriggers", "threadcheck"]
 # this feature does not qualify, select or promote a URI playback attempt.
 play-uri = ["dep:plx_play_uri"]
 play-feed = ["dep:plx_play_feed"]
+# FinNative: statically link the OpenZiti SDK (libziti.a, built by ci/build-ziti.sh and linked by
+# the Makefile) so a server can be reached through a Ziti service (docs/openziti.md). The Makefile
+# passes this on every build, dev and RELEASE alike.
+ziti-static = ["plx_jellyfin/ziti-static"]
 # Developer-facing chrome that must not reach a public build. Currently: the on-screen
 # seven-segment counter. Everything gated here must be DRAW-ONLY or otherwise inert — the device
 # is the only test this project has, so a release build must not differ from the tested one in

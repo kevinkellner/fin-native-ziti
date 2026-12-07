@@ -1,19 +1,19 @@
-//! The OpenZiti C SDK (`libziti`, the `ziti-sdk-c` high-level API of `ziti/zitilib.h`) bound at
-//! run time. Like `plx_net`'s libcurl, the SONAME is a candidate list resolved by `dlopen` through
-//! `plx_base::dynlib!`, so nothing is linked at build time and a machine without the library reads
-//! [`available`] as false instead of failing to start. The library the television runs is the one
-//! `docs/openziti.md` builds for webOS; the upstream release zips carry a Linux armhf build whose
-//! OpenSSL 3 / glibc 2.34 floor the TV does not meet.
+//! The OpenZiti C SDK (`libziti`, the `ziti-sdk-c` high-level API of `ziti/zitilib.h`), linked
+//! **statically into the app**: no other component on the television uses libziti, so a shared
+//! library would only add a DT_NEEDED the app must ship itself. `docs/openziti.md` and
+//! `ci/build-ziti.sh` build `libziti.a` for webOS with the NDK and the Makefile links it into the
+//! final binary, exactly like the bundled FFmpeg/libass archives — no `dlopen`, no runtime file.
+//!
+//! The link is behind the cargo feature `link-static` (the ARM app build enables it, so
+//! [`available`] is a compile-time fact there). Host builds and unit tests do not enable it and
+//! get stub symbols instead, so they link without the archive and the wrappers report the SDK
+//! unavailable — the same refusal the runtime-bound version gave on a machine without the library.
 //!
 //! Only the high-level (`Ziti_*`) API is bound: it presents a Ziti connection as a plain file
 //! descriptor, which is what [`crate::tunnel`] pumps. The callback-based low-level API
 //! (`ziti_dial`/`ziti_write`) needs a uv loop this app does not run.
 
-use plx_base::dynlib::Loaded;
 use std::ffi::{c_char, c_int, c_ulong, c_void, CStr, CString};
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
 
 // ziti/zitilib.h: ziti_handle_t is uint32_t, ziti_socket_t is int on *nix.
 type ZitiHandle = u32;
@@ -34,57 +34,151 @@ const ZITI_ENROLL_TOKEN: c_int = 2;
 // socket(2) on Linux.
 const SOCK_STREAM: c_int = 1;
 
-// ---- libziti, bound at RUNTIME by SONAME candidate list ----
+// ---- libziti: linked statically with `link-static`, stubbed without it ----
 //
-// libziti is bundled with the install (deployed into the runtime dir, see docs/openziti.md), not
-// owned by the OS, so the candidate list is a literal here rather than a platform-stated one; the
-// DIRECTORY it is opened from is the caller's (`load(Some(dir))`), the runtime dir on the set.
-plx_base::dynlib! {
-    pub ziti: ["libziti.so"] {
-    fn Ziti_lib_init();
-    fn Ziti_lib_shutdown();
-    fn Ziti_last_error() -> *const c_char;
-    fn Ziti_enroll_identity(jwt: *const c_char, key: *const c_char, cert: *const c_char,
-                            id_json: *mut *mut c_char, id_json_len: *mut c_ulong) -> c_int;
-    fn Ziti_enroll_with_idp(controller: *const c_char, mode: c_int, idp: *const c_char,
-                            pending: *mut u32, id_json: *mut *mut c_char, id_json_len: *mut c_ulong) -> c_int;
-    fn Ziti_enroll_login_url(pending: u32) -> *const c_char;
-    fn Ziti_enroll_continue(pending: u32, timeout_ms: c_int,
-                            id_json: *mut *mut c_char, id_json_len: *mut c_ulong) -> c_int;
-    fn Ziti_enroll_cancel(pending: u32) -> c_int;
-    fn Ziti_load_context_with_timeout(h: *mut ZitiHandle, identity: *const c_char, timeout_ms: c_int) -> c_int;
-    fn Ziti_get_ext_signers(ztx: ZitiHandle) -> *const *const c_char;
-    fn Ziti_login_external(ztx: ZitiHandle, signer_name: *const c_char) -> *mut c_char;
-    fn Ziti_login_with_token(ztx: ZitiHandle, token: *const c_char) -> c_int;
-    fn Ziti_wait_for_auth(ztx: ZitiHandle, timeout_ms: c_int) -> c_int;
-    fn Ziti_socket(ty: c_int) -> ZitiSocket;
-    fn Ziti_connect(socket: ZitiSocket, ztx: ZitiHandle, service: *const c_char, terminator: *const c_char) -> c_int;
-    fn Ziti_close(socket: ZitiSocket) -> c_int;
-}}
-
-static SDK_LOADED: AtomicBool = AtomicBool::new(false);
-
-/// Whether the SDK table loaded and every symbol resolved. False on any host or set without the
-/// deployed `libziti.so`, which is the normal state of a build that does not route through Ziti.
-pub fn available() -> bool {
-    SDK_LOADED.load(Ordering::Acquire)
+// With `link-static` the symbols come from the `libziti.a` the Makefile links into the binary
+// (`extern "C"` declarations, link-time checked). Without it (host builds, unit tests) the stubs
+// below answer every call with an error, so no archive is needed and [`available`] is false.
+#[cfg(feature = "link-static")]
+#[allow(non_snake_case)] // the C symbols are `Ziti_*`; the wrapper names keep them
+mod ffi {
+    use super::*;
+    extern "C" {
+        pub fn Ziti_lib_init();
+        pub fn Ziti_last_error() -> *const c_char;
+        pub fn Ziti_enroll_identity(
+            jwt: *const c_char,
+            key: *const c_char,
+            cert: *const c_char,
+            id_json: *mut *mut c_char,
+            id_json_len: *mut c_ulong,
+        ) -> c_int;
+        pub fn Ziti_enroll_with_idp(
+            controller: *const c_char,
+            mode: c_int,
+            idp: *const c_char,
+            pending: *mut u32,
+            id_json: *mut *mut c_char,
+            id_json_len: *mut c_ulong,
+        ) -> c_int;
+        pub fn Ziti_enroll_login_url(pending: u32) -> *const c_char;
+        pub fn Ziti_enroll_continue(
+            pending: u32,
+            timeout_ms: c_int,
+            id_json: *mut *mut c_char,
+            id_json_len: *mut c_ulong,
+        ) -> c_int;
+        pub fn Ziti_enroll_cancel(pending: u32) -> c_int;
+        pub fn Ziti_load_context_with_timeout(
+            h: *mut ZitiHandle,
+            identity: *const c_char,
+            timeout_ms: c_int,
+        ) -> c_int;
+        pub fn Ziti_get_ext_signers(ztx: ZitiHandle) -> *const *const c_char;
+        pub fn Ziti_login_external(ztx: ZitiHandle, signer_name: *const c_char) -> *mut c_char;
+        pub fn Ziti_login_with_token(ztx: ZitiHandle, token: *const c_char) -> c_int;
+        pub fn Ziti_wait_for_auth(ztx: ZitiHandle, timeout_ms: c_int) -> c_int;
+        pub fn Ziti_socket(ty: c_int) -> ZitiSocket;
+        pub fn Ziti_connect(
+            socket: ZitiSocket,
+            ztx: ZitiHandle,
+            service: *const c_char,
+            terminator: *const c_char,
+        ) -> c_int;
+        pub fn Ziti_close(socket: ZitiSocket) -> c_int;
+    }
 }
 
-/// Load the SDK from `dir` (the install's runtime dir on the set) and initialize it. Idempotent in
-/// this process: the body runs once behind a `OnceLock` and later calls get its answer.
-pub fn ensure_loaded(dir: Option<&Path>) -> bool {
-    static INIT: OnceLock<bool> = OnceLock::new();
-    *INIT.get_or_init(|| {
-        let ok = match ziti::load(dir) {
-            Loaded::Ok(_soname) => {
-                unsafe { Ziti_lib_init() };
-                true
-            }
-            Loaded::NoLibrary | Loaded::Incomplete(..) => false,
-        };
-        SDK_LOADED.store(ok, Ordering::Release);
-        ok
-    })
+#[cfg(not(feature = "link-static"))]
+#[allow(non_snake_case)] // stubs mirror the C symbols
+mod ffi {
+    use super::*;
+    pub unsafe fn Ziti_lib_init() {}
+    pub unsafe fn Ziti_last_error() -> *const c_char {
+        std::ptr::null()
+    }
+    pub unsafe fn Ziti_enroll_identity(
+        _: *const c_char,
+        _: *const c_char,
+        _: *const c_char,
+        _: *mut *mut c_char,
+        _: *mut c_ulong,
+    ) -> c_int {
+        ZITI_INVALID_STATE
+    }
+    pub unsafe fn Ziti_enroll_with_idp(
+        _: *const c_char,
+        _: c_int,
+        _: *const c_char,
+        _: *mut u32,
+        _: *mut *mut c_char,
+        _: *mut c_ulong,
+    ) -> c_int {
+        ZITI_INVALID_STATE
+    }
+    pub unsafe fn Ziti_enroll_login_url(_: u32) -> *const c_char {
+        std::ptr::null()
+    }
+    pub unsafe fn Ziti_enroll_continue(
+        _: u32,
+        _: c_int,
+        _: *mut *mut c_char,
+        _: *mut c_ulong,
+    ) -> c_int {
+        ZITI_INVALID_STATE
+    }
+    pub unsafe fn Ziti_enroll_cancel(_: u32) -> c_int {
+        ZITI_INVALID_STATE
+    }
+    pub unsafe fn Ziti_load_context_with_timeout(
+        _: *mut ZitiHandle,
+        _: *const c_char,
+        _: c_int,
+    ) -> c_int {
+        ZITI_INVALID_STATE
+    }
+    pub unsafe fn Ziti_get_ext_signers(_: ZitiHandle) -> *const *const c_char {
+        std::ptr::null()
+    }
+    pub unsafe fn Ziti_login_external(_: ZitiHandle, _: *const c_char) -> *mut c_char {
+        std::ptr::null_mut()
+    }
+    pub unsafe fn Ziti_login_with_token(_: ZitiHandle, _: *const c_char) -> c_int {
+        ZITI_INVALID_STATE
+    }
+    pub unsafe fn Ziti_wait_for_auth(_: ZitiHandle, _: c_int) -> c_int {
+        ZITI_INVALID_STATE
+    }
+    pub unsafe fn Ziti_socket(_: c_int) -> ZitiSocket {
+        -1
+    }
+    pub unsafe fn Ziti_connect(
+        _: ZitiSocket,
+        _: ZitiHandle,
+        _: *const c_char,
+        _: *const c_char,
+    ) -> c_int {
+        ZITI_INVALID_STATE
+    }
+    pub unsafe fn Ziti_close(_: ZitiSocket) -> c_int {
+        ZITI_INVALID_STATE
+    }
+}
+
+/// Whether the SDK is linked into this build. True exactly when the `link-static` feature is on
+/// (the ARM app build); host builds and tests link the stubs and read false, which is the normal
+/// state of a build that does not route through Ziti.
+pub fn available() -> bool {
+    cfg!(feature = "link-static")
+}
+
+/// Kept for the runtime caller's shape: with a static link there is nothing to load, so this is
+/// just [`available`] (`dir` is unused — the archive is in the binary, not a directory).
+pub fn ensure_loaded(_dir: Option<&std::path::Path>) -> bool {
+    if available() {
+        unsafe { ffi::Ziti_lib_init() };
+    }
+    available()
 }
 
 /// Why an SDK call failed: the ZITI_* code and the SDK's own last-error text.
@@ -114,7 +208,7 @@ fn gate() -> Result<(), ZitiError> {
 }
 
 fn err(code: c_int) -> ZitiError {
-    let p = unsafe { Ziti_last_error() };
+    let p = unsafe { ffi::Ziti_last_error() };
     let message = if p.is_null() {
         String::new()
     } else {
@@ -156,7 +250,7 @@ pub fn enroll_jwt(token: &str) -> Result<String, ZitiError> {
     let mut id_json: *mut c_char = std::ptr::null_mut();
     let mut len: c_ulong = 0;
     let code = unsafe {
-        Ziti_enroll_identity(
+        ffi::Ziti_enroll_identity(
             token.as_ptr(),
             std::ptr::null(),
             std::ptr::null(),
@@ -187,7 +281,7 @@ pub fn enroll_external(network_jwt: &str, signer: &str) -> Result<ExternalEnroll
     let mut id_json: *mut c_char = std::ptr::null_mut();
     let mut len: c_ulong = 0;
     let code = unsafe {
-        Ziti_enroll_with_idp(
+        ffi::Ziti_enroll_with_idp(
             controller.as_ptr(),
             ZITI_ENROLL_TOKEN,
             idp.as_ptr(),
@@ -197,7 +291,7 @@ pub fn enroll_external(network_jwt: &str, signer: &str) -> Result<ExternalEnroll
         )
     };
     if code == ZITI_EXTERNAL_LOGIN_REQUIRED {
-        let url_p = unsafe { Ziti_enroll_login_url(pending) };
+        let url_p = unsafe { ffi::Ziti_enroll_login_url(pending) };
         let url = if url_p.is_null() {
             String::new()
         } else {
@@ -215,14 +309,14 @@ pub fn enroll_continue(pending: u32, timeout_ms: c_int) -> Result<String, ZitiEr
     gate()?;
     let mut id_json: *mut c_char = std::ptr::null_mut();
     let mut len: c_ulong = 0;
-    let code = unsafe { Ziti_enroll_continue(pending, timeout_ms, &mut id_json, &mut len) };
+    let code = unsafe { ffi::Ziti_enroll_continue(pending, timeout_ms, &mut id_json, &mut len) };
     unsafe { take_id_json(code, id_json, len) }
 }
 
 /// Abandon a pending interactive enrollment: `Ziti_enroll_cancel`.
 pub fn enroll_cancel(pending: u32) {
     if available() {
-        unsafe { Ziti_enroll_cancel(pending) };
+        unsafe { ffi::Ziti_enroll_cancel(pending) };
     }
 }
 
@@ -234,7 +328,8 @@ pub fn load_context(identity: &str, timeout_ms: c_int) -> Result<ZitiHandle, Zit
     gate()?;
     let identity = cstr(identity)?;
     let mut h: ZitiHandle = 0;
-    let code = unsafe { Ziti_load_context_with_timeout(&mut h, identity.as_ptr(), timeout_ms) };
+    let code =
+        unsafe { ffi::Ziti_load_context_with_timeout(&mut h, identity.as_ptr(), timeout_ms) };
     if code != ZITI_OK {
         return Err(err(code));
     }
@@ -246,7 +341,7 @@ pub fn ext_signers(ztx: ZitiHandle) -> Vec<String> {
     if !available() {
         return Vec::new();
     }
-    let p = unsafe { Ziti_get_ext_signers(ztx) };
+    let p = unsafe { ffi::Ziti_get_ext_signers(ztx) };
     let mut out = Vec::new();
     if p.is_null() {
         return out;
@@ -271,7 +366,7 @@ pub fn ext_signers(ztx: ZitiHandle) -> Vec<String> {
 pub fn login_external(ztx: ZitiHandle, signer_name: &str) -> Result<String, ZitiError> {
     gate()?;
     let signer = cstr(signer_name)?;
-    let p = unsafe { Ziti_login_external(ztx, signer.as_ptr()) };
+    let p = unsafe { ffi::Ziti_login_external(ztx, signer.as_ptr()) };
     if p.is_null() {
         return Err(err(ZITI_INVALID_STATE));
     }
@@ -285,7 +380,7 @@ pub fn login_external(ztx: ZitiHandle, signer_name: &str) -> Result<String, Ziti
 pub fn login_with_token(ztx: ZitiHandle, token: &str) -> Result<(), ZitiError> {
     gate()?;
     let token = cstr(token)?;
-    let code = unsafe { Ziti_login_with_token(ztx, token.as_ptr()) };
+    let code = unsafe { ffi::Ziti_login_with_token(ztx, token.as_ptr()) };
     if code != ZITI_OK {
         return Err(err(code));
     }
@@ -296,7 +391,7 @@ pub fn login_with_token(ztx: ZitiHandle, token: &str) -> Result<(), ZitiError> {
 /// `Ziti_wait_for_auth`.
 pub fn wait_for_auth(ztx: ZitiHandle, timeout_ms: c_int) -> Result<(), ZitiError> {
     gate()?;
-    let code = unsafe { Ziti_wait_for_auth(ztx, timeout_ms) };
+    let code = unsafe { ffi::Ziti_wait_for_auth(ztx, timeout_ms) };
     if code != ZITI_OK {
         return Err(err(code));
     }
@@ -309,14 +404,14 @@ pub fn wait_for_auth(ztx: ZitiHandle, timeout_ms: c_int) -> Result<(), ZitiError
 pub fn connect(ztx: ZitiHandle, service: &str) -> Result<ZitiSocket, ZitiError> {
     gate()?;
     let service = cstr(service)?;
-    let fd = unsafe { Ziti_socket(SOCK_STREAM) };
+    let fd = unsafe { ffi::Ziti_socket(SOCK_STREAM) };
     if fd < 0 {
         return Err(err(fd));
     }
-    let code = unsafe { Ziti_connect(fd, ztx, service.as_ptr(), std::ptr::null()) };
+    let code = unsafe { ffi::Ziti_connect(fd, ztx, service.as_ptr(), std::ptr::null()) };
     if code != ZITI_OK {
         let e = err(code);
-        unsafe { Ziti_close(fd) };
+        unsafe { ffi::Ziti_close(fd) };
         return Err(e);
     }
     Ok(fd)
@@ -326,7 +421,7 @@ pub fn connect(ztx: ZitiHandle, service: &str) -> Result<ZitiSocket, ZitiError> 
 /// SDK's own cleanup).
 pub fn close_socket(fd: ZitiSocket) {
     if available() {
-        unsafe { Ziti_close(fd) };
+        unsafe { ffi::Ziti_close(fd) };
     } else {
         unsafe { libc::close(fd) };
     }
