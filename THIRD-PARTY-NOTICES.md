@@ -165,6 +165,13 @@ for the NDK build used here.
 
 ### 2.1 Pinned C source, fetched at build time and compiled into `plxnative`
 
+**ziti-sdk-c (OpenZiti C SDK)** — Copyright (c) NetFoundry Inc. and OpenZiti contributors
+Licence: **Apache License 2.0** (`licenses/Apache-2.0.txt`). FinNative statically links
+`libziti.a` built from the pinned upstream source (`ci/dependencies.json` entry `ziti-sdk`,
+ziti-sdk-c **1.23.0**, sha256 `a1bff0c118daf786c966584e1a653cc641411dfaa5ba301db929e777de37fd9e`,
+fetched and verified by `ci/deps.py` via `ci/build-ziti.sh`), unmodified, so the Jellyfin server can
+be reached as a dial-only OpenZiti service (docs/openziti.md).
+
 **nanosvg** and **nanosvgrast** — Copyright (c) 2013-14 Mikko Mononen <memon@inside.org>
 Licence: **Zlib** (`licenses/Zlib.txt`). The headers are not kept in this repository: `ci/dependencies.json` pins the upstream commit
 (github.com/memononen/nanosvg) and the sha256 of each file, `ci/deps.py` fetches and verifies them,

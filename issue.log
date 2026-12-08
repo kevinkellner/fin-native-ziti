@@ -1,0 +1,25 @@
+nix build .\#packages.aarch64-darwin.plxnative-webos
+evaluation warning: 'system' has been renamed to/replaced by 'stdenv.hostPlatform.system'
+error: Cannot build '/nix/store/syk2i7z2jsaaja5cbs2d4g2qxf15fv5q-source.drv'.
+       Reason: builder failed with exit code 1.
+       Output paths:
+         /nix/store/kifds9zfvdz0kxq3anllw7xyy4bvj6gh-source
+       Last 11 log lines:
+       >
+       > trying https://codeload.github.com/openziti/tlsuv/tar.gz/refs/tags/v0.46.4
+       >   % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+       >                                  Dload  Upload  Total   Spent   Left   Speed
+       >
+       >   0      0   0      0   0      0      0      0                              0
+       > 100 390.2k   0 390.2k   0      0 739.7k      0                              0
+       > 100 390.2k   0 390.2k   0      0 739.6k      0                              0
+       > 100 390.2k   0 390.2k   0      0 739.6k      0                              0
+       > unpacking source archive /nix/var/nix/builds/nix-6005-82102753/v0.46.4
+       > do not know how to unpack source archive /nix/var/nix/builds/nix-6005-82102753/v0.46.4
+       For full logs, run:
+         nix log /nix/store/syk2i7z2jsaaja5cbs2d4g2qxf15fv5q-source.drv
+❌ git+file:///Users/kevin/Repos/fin-native-ziti#packages.aarch64-darwin.plxnative-webos
+error: Cannot build '/nix/store/a1ng2nqfbycbksd8lx6n0i8f9hwh8a76-plxnative-webos-0.2.1.drv'.
+       Reason: 1 dependency failed.
+       Output paths:
+         /nix/store/6y6jziwh1v4gnz50ck2gl59lckw5mc78-plxnative-webos-0.2.1

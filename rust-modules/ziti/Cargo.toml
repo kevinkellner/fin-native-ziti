@@ -1,0 +1,34 @@
+[package]
+name = "plx_ziti"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "FinNative ziti layer: the OpenZiti C SDK (libziti) bound at run time, identity enrollment with a JWT or an external authenticator, and a per-service local forwarder."
+repository = "https://github.com/GLinnik21/plx-native"
+publish = false
+
+[lib]
+name = "plx_ziti"
+# An rlib the layers above link, like every other layer crate. It owns no build script and links
+# nothing itself: with `link-static` the app crate's final link pulls in the bundled `libziti.a`
+# (Makefile, ci/build-ziti.sh), so this crate only declares the `extern "C"` surface.
+crate-type = ["rlib"]
+
+[features]
+default = []
+# The OpenZiti SDK is linked statically into the app binary (no dlopen, no runtime libziti.so):
+# `extern "C"` declarations against the `libziti.a` the Makefile links. Enabled by the app crate's
+# `ziti-static` feature, which the Makefile passes on every build. Host builds and unit tests leave
+# it off and get stub symbols, so they link without the archive.
+link-static = []
+
+[dependencies]
+# `dynlib!` (the runtime binding), `task` (the sanctioned worker starts for the forwarder's pumps)
+# and `paths` (the install's runtime dir, where the deployed libziti.so lives).
+plx_base = { path = "../base" }
+libc = "0.2"
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "1", default-features = false, features = ["alloc", "std"] }
+
+[lints]
+workspace = true
