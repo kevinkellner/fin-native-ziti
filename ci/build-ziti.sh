@@ -54,8 +54,13 @@ EOF
 
 # Build only the static SDK target; the zitilib high-level API is what plx_ziti binds
 # (rust-modules/ziti/src/sdk.rs).
+# ZITI_CMAKE_ARGS (word-split on purpose) lets a caller add configure flags — the nix build
+# uses it to pass -DFETCHCONTENT_SOURCE_DIR_TLSUV=<fetched source> so the sandbox needs no
+# network for the tlsuv git clone, and -DCMAKE_PREFIX_PATH=<ARM prefix of libuv/libsodium/
+# llhttp/protobuf-c>.
 cmake -S "$SOURCE" -B "$BUILD" -DCMAKE_TOOLCHAIN_FILE="$BUILD/toolchain.cmake" \
-  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DZITI_BUILD_TESTS=OFF -DZITI_BUILD_PROGRAMS=OFF
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DZITI_BUILD_TESTS=OFF -DZITI_BUILD_PROGRAMS=OFF \
+  ${ZITI_CMAKE_ARGS:-}
 cmake --build "$BUILD" --target ziti --parallel
 cmake --install "$BUILD" --prefix "$PREFIX"
 test -f "$PREFIX/lib/libziti.a" || fail "libziti.a was not produced at $PREFIX/lib/libziti.a"
